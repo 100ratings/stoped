@@ -13,8 +13,8 @@
 <style>
   /* ---------- CRONÔMETRO ---------- */
   #app{background:#000;z-index:5}
-  #sw{position:absolute;left:0;top:0;pointer-events:none}
-  .cbtn{position:absolute;width:calc(84*var(--u));height:calc(84*var(--u));border-radius:50%;top:46%;
+  #sw{position:absolute;left:0;top:0;touch-action:pan-y}
+  .cbtn{position:absolute;width:calc(84*var(--u));height:calc(84*var(--u));border-radius:50%;top:46.3%;
     display:grid;place-items:center;font-size:calc(17*var(--u));font-weight:400;transition:opacity .12s}
   #btnL{left:calc(16*var(--u))}
   #btnR{right:calc(16*var(--u))}
@@ -22,7 +22,7 @@
   .gray.dis{background:#1c1c1e;color:#8e8e93}
   .green{background:#092414;color:#5fd068}
   .red{background:#350e0e;color:#ff453a}
-  #laps{position:absolute;left:calc(16*var(--u));right:calc(16*var(--u));top:calc(46% + 100*var(--u));bottom:env(safe-area-inset-bottom);overflow:auto;touch-action:pan-y;border-top:1px solid #222}
+  #laps{position:absolute;left:calc(16*var(--u));right:calc(16*var(--u));top:calc(46.3% + 100*var(--u));bottom:env(safe-area-inset-bottom);overflow:auto;touch-action:pan-y;border-top:1px solid #191919}
   .lap{height:calc(43.5*var(--u));border-bottom:1px solid #262626;display:flex;align-items:center;justify-content:space-between;
     font-size:calc(17*var(--u));font-variant-numeric:tabular-nums}
   .lap.best{color:#30d158}.lap.worst{color:#ff453a}
@@ -30,18 +30,22 @@
   :root {--u:1px;color-scheme:dark}
   * {box-sizing:border-box}
   body {margin:0;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
-  #app {position:fixed;inset:0;margin:auto;width:min(100%,50dvh);overflow:hidden}
+  #app {position:fixed;inset:0 0 auto;margin-inline:auto;height:100lvh;width:min(100%,50lvh);overflow:hidden}
   .cbtn {border:0;font-family:inherit;cursor:pointer}
   .cbtn:disabled {cursor:default}
   .cbtn:active {opacity:.65}
   .cbtn:focus-visible {outline:2px solid white;outline-offset:3px}
 
   #laps {bottom:calc(env(safe-area-inset-bottom) + 82*var(--u))}
-  #tabbar {position:absolute;inset:auto calc(21*var(--u)) calc(env(safe-area-inset-bottom) + 10*var(--u));padding:calc(4*var(--u));border-radius:calc(24*var(--u));border:1px solid #ffffff25;background:#ffffff18;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+  #tabbar {position:absolute;inset:auto calc(21*var(--u)) max(env(safe-area-inset-bottom),calc(21*var(--u)));padding:calc(4*var(--u));border-radius:calc(28*var(--u));border:1px solid #ffffff25;background:#ffffff18;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
   .tab-items {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:calc(3*var(--u))}
-  .tab {min-height:calc(53*var(--u));display:grid;justify-items:center;align-content:center;gap:calc(3*var(--u));font-size:calc(11.6*var(--u));font-weight:600;color:#f2f2f2}
-  .tab svg {width:calc(24*var(--u));height:calc(24*var(--u))}
+  .tab {min-height:calc(53*var(--u));display:grid;justify-items:center;align-content:center;gap:calc(3*var(--u));font-size:calc(10.6*var(--u));font-weight:500;color:#f2f2f2}
+  .tab svg {width:calc(26*var(--u));height:calc(26*var(--u))}
   .tab.sel {border-radius:calc(17*var(--u));background:#ffffff20;color:#ff9230}
+  #pager{position:absolute;top:calc(46.3% + 42*var(--u));left:50%;transform:translate(-50%,-50%);display:flex}
+  #pager button{width:max(26px,calc(26*var(--u)));height:36px;display:grid;place-items:center;background:none;border:0;color:#777;cursor:pointer}
+  #pager button::after{content:"";width:calc(7.5*var(--u));aspect-ratio:1;border-radius:50%;background:currentColor}
+  #pager button[aria-pressed=true]{color:#fff}
 </style>
 </head>
 <body>
@@ -50,6 +54,10 @@
   <canvas id="sw" aria-label="Tempo decorrido"></canvas>
   <button type="button" class="cbtn gray dis" id="btnL" disabled>Volta</button>
   <button type="button" class="cbtn green" id="btnR">Iniciar</button>
+  <div id="pager" role="group" aria-label="Visor do cronômetro">
+    <button type="button" id="digital" aria-label="Digital" aria-pressed="true"></button>
+    <button type="button" id="analog" aria-label="Analógico" aria-pressed="false"></button>
+  </div>
   <div id="laps" aria-label="Voltas"></div>
   <div id="tabbar" aria-label="Modos do relógio"><div class="tab-items">
     <div class="tab">
@@ -70,7 +78,15 @@
 
 "use strict";
 var $ = function(id){ return document.getElementById(id); };
-var W, U, frame;
+var W, U, frame, analog = false;
+function selectDisplay(useAnalog){
+  analog = useAnalog;
+  $("digital").setAttribute("aria-pressed", String(!analog));
+  $("analog").setAttribute("aria-pressed", String(analog));
+  drawSW();
+}
+$("digital").onclick = function(){ selectDisplay(false); };
+$("analog").onclick = function(){ selectDisplay(true); };
 function pad(n){ return String(n).padStart(2, "0"); }
 function layout(){
   W = $("app").clientWidth;
@@ -87,14 +103,46 @@ function fmt(ms){
 var swCanvas = $("sw"), swCtx = swCanvas.getContext("2d"), swFont = null;
 function measureFont(){
   var ctx = swCtx, test = 100;
-  ctx.font = "200 " + test + "px -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+  ctx.font = "100 " + test + "px -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
   var w0 = 0; for (var d=0; d<10; d++) w0 = Math.max(w0, ctx.measureText(String(d)).width);
   var wc = ctx.measureText(":").width, wk = ctx.measureText(",").width;
   var total = 6*w0 + wc + wk;
-  var size = test * (341 * U) / total;                     // mesma largura do iPhone: 341 pt
-  ctx.font = "200 " + size + "px -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+  var size = test * (350 * U) / total;                     // mesma largura do iPhone: 341 pt
+  ctx.font = "100 " + size + "px -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
   var asc = ctx.measureText("0").actualBoundingBoxAscent || size * 0.72;
   swFont = { size:size, w0:w0*size/test, wc:wc*size/test, wk:wk*size/test, asc:asc };
+}
+function drawDial(ctx, height, ms){
+  var radius = Math.min(W * .33, height * .35);
+  ctx.save();
+  ctx.translate(W / 2, height * .6);
+  ctx.strokeStyle = "#747474";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.font = "500 " + (radius * .12) + "px system-ui";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#eee";
+  for (var i = 0; i < 60; i++){
+    var a = i * Math.PI / 30, x = Math.sin(a), y = -Math.cos(a);
+    var inner = radius * (i % 5 === 0 ? .87 : .93);
+    ctx.beginPath();
+    ctx.moveTo(x * inner, y * inner);
+    ctx.lineTo(x * radius, y * radius);
+    ctx.stroke();
+    if (i % 15 === 0) ctx.fillText(pad(i), x * radius * .71, y * radius * .71);
+  }
+  ctx.fillText(fmt(ms), 0, radius * .44);
+  ctx.rotate(ms / 60000 * Math.PI * 2);
+  ctx.strokeStyle = "#ff9230";
+  ctx.lineWidth = Math.max(2, radius * .018);
+  ctx.beginPath();
+  ctx.moveTo(0, radius * .1);
+  ctx.lineTo(0, -radius * .82);
+  ctx.stroke();
+  ctx.restore();
 }
 function drawSW(){
   var dpr = window.devicePixelRatio || 1;
@@ -107,9 +155,14 @@ function drawSW(){
   ctx.setTransform(dpr,0,0,dpr,0,0);
   if (!swFont) measureFont();
   ctx.clearRect(0,0,W,ch/dpr);
+  if (analog){
+    drawDial(ctx, ch/dpr, elapsed());
+    drawLaps();
+    return;
+  }
   ctx.fillStyle = "#fff"; ctx.textBaseline = "alphabetic";
-  ctx.font = "200 " + swFont.size + "px -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
-  var txt = fmt(elapsed()), width = [...txt].reduce(function(w,ch){ return w + (ch === ":" ? swFont.wc : ch === "," ? swFont.wk : swFont.w0); }, 0), scale = Math.min(1, W * .85 / width), x = (W - width * scale) / (2 * scale), y = $("app").clientHeight * .218 + swFont.asc;
+  ctx.font = "100 " + swFont.size + "px -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+  var txt = fmt(elapsed()), width = [...txt].reduce(function(w,ch){ return w + (ch === ":" ? swFont.wc : ch === "," ? swFont.wk : swFont.w0); }, 0), scale = Math.min(1, W * .86 / width), x = (W - width * scale) / (2 * scale), y = $("app").clientHeight * .246 + swFont.asc;
   ctx.save(); ctx.scale(scale, 1);
   for (var i=0; i<txt.length; i++){
     var ch1 = txt[i], cell = ch1 === ":" ? swFont.wc : ch1 === "," ? swFont.wk : swFont.w0;
@@ -169,6 +222,18 @@ $("btnL").onclick = function(){
     drawLaps();
   } else if (base > 0) resetSW();
 };
+var gesture;
+swCanvas.addEventListener("pointerdown", function(event){
+  gesture = { id:event.pointerId, x:event.clientX, y:event.clientY };
+  swCanvas.setPointerCapture(event.pointerId);
+});
+swCanvas.addEventListener("pointerup", function(event){
+  if (!gesture || gesture.id !== event.pointerId) return;
+  var dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+  gesture = null;
+  if (Math.abs(dx) > 35 && Math.abs(dx) > Math.abs(dy)) selectDisplay(dx < 0);
+});
+swCanvas.addEventListener("pointercancel", function(){ gesture = null; });
 window.addEventListener("resize", layout);
 layout();
 </script>
