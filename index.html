@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cronômetro">
+<meta name="theme-color" content="#000000">
+<meta name="format-detection" content="telephone=no">
+<title>Cronômetro</title>
+<style>
+  /* ---------- CRONÔMETRO ---------- */
+  #app{background:#000;z-index:5}
+  #sw{position:absolute;left:0;top:0;pointer-events:none}
+  .cbtn{position:absolute;width:calc(84*var(--u));height:calc(84*var(--u));border-radius:50%;top:46%;
+    display:grid;place-items:center;font-size:calc(17*var(--u));font-weight:400;transition:opacity .12s}
+  #btnL{left:calc(16*var(--u))}
+  #btnR{right:calc(16*var(--u))}
+  .gray{background:#2c2c2c;color:#f7f7f7}
+  .gray.dis{background:#1c1c1e;color:#8e8e93}
+  .green{background:#092414;color:#5fd068}
+  .red{background:#350e0e;color:#ff453a}
+  #laps{position:absolute;left:calc(16*var(--u));right:calc(16*var(--u));top:calc(46% + 100*var(--u));bottom:env(safe-area-inset-bottom);overflow:auto;touch-action:pan-y;border-top:1px solid #222}
+  .lap{height:calc(43.5*var(--u));border-bottom:1px solid #262626;display:flex;align-items:center;justify-content:space-between;
+    font-size:calc(17*var(--u));font-variant-numeric:tabular-nums}
+  .lap.best{color:#30d158}.lap.worst{color:#ff453a}
+
+  :root {--u:1px;color-scheme:dark}
+  * {box-sizing:border-box}
+  body {margin:0;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
+  #app {position:fixed;inset:0;margin:auto;width:min(100%,50dvh);overflow:hidden}
+  .cbtn {border:0;font-family:inherit;cursor:pointer}
+  .cbtn:disabled {cursor:default}
+  .cbtn:active {opacity:.65}
+  .cbtn:focus-visible {outline:2px solid white;outline-offset:3px}
+</style>
+</head>
+<body>
+
+<main id="app" aria-label="Cronômetro">
+  <canvas id="sw" aria-label="Tempo decorrido"></canvas>
+  <button type="button" class="cbtn gray dis" id="btnL" disabled>Volta</button>
+  <button type="button" class="cbtn green" id="btnR">Iniciar</button>
+  <div id="laps" aria-label="Voltas"></div>
+</main>
+<script>
+
+"use strict";
+var $ = function(id){ return document.getElementById(id); };
+var W, U, frame;
+function pad(n){ return String(n).padStart(2, "0"); }
+function layout(){
+  W = $("app").clientWidth;
+  U = W / 430;
+  document.documentElement.style.setProperty("--u", U + "px");
+  drawSW();
+}
+var running = false, base = 0, startT = 0, laps = [];   // laps = tempos (ms) das voltas fechadas
+function elapsed(){ return running ? base + (performance.now() - startT) : base; }
+function fmt(ms){
+  var cs = Math.floor(ms / 10), c = cs % 100, s = Math.floor(cs / 100) % 60, m = Math.floor(cs / 6000);
+  return pad(m) + ":" + pad(s) + "," + pad(c);
+}
+var swCanvas = $("sw"), swCtx = swCanvas.getContext("2d"), swFont = null;
+function measureFont(){
+  var ctx = swCtx, test = 100;
+  ctx.font = "200 " + test + "px -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+  var w0 = 0; for (var d=0; d<10; d++) w0 = Math.max(w0, ctx.measureText(String(d)).width);
+  var wc = ctx.measureText(":").width, wk = ctx.measureText(",").width;
+  var total = 6*w0 + wc + wk;
+  var size = test * (341 * U) / total;                     // mesma largura do iPhone: 341 pt
+  ctx.font = "200 " + size + "px -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+  var asc = ctx.measureText("0").actualBoundingBoxAscent || size * 0.72;
+  swFont = { size:size, w0:w0*size/test, wc:wc*size/test, wk:wk*size/test, asc:asc };
+}
+function drawSW(){
+  var dpr = window.devicePixelRatio || 1;
+  var cw = Math.round(W * dpr), ch = Math.round($("app").clientHeight * .43 * dpr);
+  if (swCanvas.width !== cw || swCanvas.height !== ch){
+    swCanvas.width = cw; swCanvas.height = ch; swCanvas.style.width = W + "px"; swCanvas.style.height = (ch/dpr) + "px";
+    swFont = null;
+  }
+  var ctx = swCtx;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  if (!swFont) measureFont();
+  ctx.clearRect(0,0,W,ch/dpr);
+  ctx.fillStyle = "#fff"; ctx.textBaseline = "alphabetic";
+  ctx.font = "200 " + swFont.size + "px -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+  var txt = fmt(elapsed()), width = [...txt].reduce(function(w,ch){ return w + (ch === ":" ? swFont.wc : ch === "," ? swFont.wk : swFont.w0); }, 0), scale = Math.min(1, W * .85 / width), x = (W - width * scale) / (2 * scale), y = $("app").clientHeight * .218 + swFont.asc;
+  ctx.save(); ctx.scale(scale, 1);
+  for (var i=0; i<txt.length; i++){
+    var ch1 = txt[i], cell = ch1 === ":" ? swFont.wc : ch1 === "," ? swFont.wk : swFont.w0;
+    var gw = ctx.measureText(ch1).width;
+    ctx.fillText(ch1, x + (cell - gw)/2, y);
+    x += cell;
+  }
+  ctx.restore();
+  drawLaps();
+}
+function drawLaps(){
+  var box = $("laps");
+  if (!running && base === 0 && laps.length === 0){ box.innerHTML = ""; return; }
+  var sum = laps.reduce(function(a,b){ return a+b; }, 0);
+  var cur = elapsed() - sum;
+  var rows = ['<div class="lap"><span>Volta ' + (laps.length + 1) + '</span><span>' + fmt(cur) + '</span></div>'];
+  var best = -1, worst = -1;
+  if (laps.length >= 2){
+    var mn = Math.min.apply(null, laps), mx = Math.max.apply(null, laps);
+    best = laps.indexOf(mn); worst = laps.indexOf(mx);
+  }
+  for (var i = laps.length - 1; i >= 0; i--){
+    var cls = i === best ? " best" : i === worst ? " worst" : "";
+    rows.push('<div class="lap' + cls + '"><span>Volta ' + (i+1) + '</span><span>' + fmt(laps[i]) + '</span></div>');
+  }
+  var h = rows.join("");
+  if (box._h !== h){ box.innerHTML = h; box._h = h; }
+}
+function loop(){ if (running){ drawSW(); frame = requestAnimationFrame(loop); } }
+function setButtons(){
+  var L = $("btnL"), R = $("btnR");
+  L.disabled = !running && base === 0;
+  if (running){ L.className = "cbtn gray"; L.textContent = "Volta"; R.className = "cbtn red"; R.textContent = "Parar"; }
+  else if (base > 0){ L.className = "cbtn gray"; L.textContent = "Zerar"; R.className = "cbtn green"; R.textContent = "Iniciar"; }
+  else { L.className = "cbtn gray dis"; L.textContent = "Volta"; R.className = "cbtn green"; R.textContent = "Iniciar"; }
+}
+function resetSW(){ running = false; base = 0; laps = []; $("laps").innerHTML = ""; $("laps")._h = ""; setButtons(); drawSW(); }
+
+
+$("btnR").onclick = function(){
+  if (running){
+    base = elapsed();
+    running = false;
+    cancelAnimationFrame(frame);
+  } else {
+    running = true;
+    startT = performance.now();
+    frame = requestAnimationFrame(loop);
+  }
+  setButtons();
+  drawSW();
+};
+$("btnL").onclick = function(){
+  if (running){
+    var previous = laps.reduce(function(sum, lap){ return sum + lap; }, 0);
+    laps.push(elapsed() - previous);
+    drawLaps();
+  } else if (base > 0) resetSW();
+};
+window.addEventListener("resize", layout);
+layout();
+</script>
+</body>
+</html>
